@@ -1,0 +1,17 @@
+#!/sbin/openrc-run
+name="Currency Finder Service"
+description="Flat world currency map over Tailscale HTTPS"
+command="/usr/bin/python3"
+command_args="-u /home/avanek/currency-finder/server.py"
+command_user="avanek:avanek"
+directory="/home/avanek/currency-finder"
+supervisor="supervise-daemon"
+respawn_delay=5
+respawn_max=10
+respawn_period=60
+output_log="/home/avanek/currency-finder/server.log"
+error_log="/home/avanek/currency-finder/server-error.log"
+depend() {
+    need net
+    after tailscale
+}

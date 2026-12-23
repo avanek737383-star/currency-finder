@@ -1,0 +1,4 @@
+server.log
+server-error.log
+data/rates-cache.json
+__pycache__/
