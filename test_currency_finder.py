@@ -11,6 +11,9 @@ def test_html():
     h=open(os.path.join(ROOT,'index.html')).read()
     for s in ['worth more','worth less','Coins','api/rates','Awake']:
         assert s in h, s
-    assert 'satellite' not in h.lower()
+    assert 'satellite' not in h.lower() and 'terrain' not in h.lower()
+    for s in ['launcher-service-ready',"ready:'currency'",'clipRing',
+              'body.embedded #top','0.45*(180/Math.PI)']:
+        assert s in h, s
 if __name__=='__main__':
     test_data(); test_html(); print('ok')

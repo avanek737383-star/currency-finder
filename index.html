@@ -32,6 +32,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1622;color:#eaf2f8;
 .conv input{width:110px;background:rgba(0,0,0,.35);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:10px;padding:9px;font-size:16px}
 .small{color:#9fb3c8;font-size:13px;line-height:1.45}
 #results{position:absolute;top:calc(env(safe-area-inset-top) + 64px);left:12px;right:12px;z-index:7;background:#101e2e;border-radius:16px;overflow:hidden;display:none;max-height:50vh;overflow-y:auto}
+/* In the hub iframe the launcher floats its own Awake/X pills over the
+   top-right; hide our duplicates and keep search clear of them. */
+body.embedded #awake,body.embedded #x{display:none}
+body.embedded #top{right:196px}
+@media(max-width:480px){body.embedded #top{right:172px}}
 #results button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid rgba(255,255,255,.07);color:#eaf2f8;padding:13px 16px;font-size:16px}
 </style></head><body>
 <canvas id="map"></canvas>
@@ -44,17 +49,44 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1622;color:#eaf2f8;
 <div id="legend"><b>1 unit vs $1 USD</b><div class="bar"></div>
 <div class="row"><span>worth less</span><span>worth more</span></div>
 <div id="rates-note">Loading rates…</div></div>
-<div id="hint">Drag to pan · pinch to zoom · tap a country</div>
+<div id="hint">Drag to spin the globe · pinch to zoom · tap a country</div>
 <div id="sheet"><button id="close">✕</button><div id="sheet-body"></div></div>
 <script>
 const $=id=>document.getElementById(id);
+if(parent!==window)document.body.classList.add('embedded');
 let countries=[],rates={},selected=null;
-let view={cx:10,cy:22,scale:3.2}; // center lon/lat, px per degree
+// Orthographic globe (Andrew Dec 23: flat map looked stretched).
+// view.lon/lat = globe center, view.zoom = radius multiplier over fit.
+let view={lon:-40,lat:28,zoom:1};
 const cv=$('map'),ctx=cv.getContext('2d');
+const D2R=Math.PI/180;
+function basis(){const lo=view.lon*D2R,la=view.lat*D2R;
+  return {C:[Math.cos(la)*Math.cos(lo),Math.cos(la)*Math.sin(lo),Math.sin(la)],
+          E:[-Math.sin(lo),Math.cos(lo),0],
+          N:[-Math.sin(la)*Math.cos(lo),-Math.sin(la)*Math.sin(lo),Math.cos(la)]}}
+function vec(lon,lat){const lo=lon*D2R,la=lat*D2R;
+  return [Math.cos(la)*Math.cos(lo),Math.cos(la)*Math.sin(lo),Math.sin(la)]}
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function geom(){const dpr=devicePixelRatio;
+  const R=Math.min(innerWidth,innerHeight)*0.46*view.zoom*dpr;
+  return {R,cx:cv.width/2,cy:cv.height*0.47}}
 function resize(){cv.width=innerWidth*devicePixelRatio;cv.height=innerHeight*devicePixelRatio;draw()}
 addEventListener('resize',resize);
-function proj(lon,lat){return [cv.width/2+(lon-view.cx)*view.scale*devicePixelRatio, cv.height/2-(lat-view.cy)*view.scale*devicePixelRatio]}
-function unproj(x,y){return [view.cx+(x*devicePixelRatio-cv.width/2)/(view.scale*devicePixelRatio), view.cy-(y*devicePixelRatio-cv.height/2)/(view.scale*devicePixelRatio)]}
+// Clip a 3D polygon ring to the visible hemisphere (dot with center >= 0)
+function clipRing(ring,C){
+  let out=[];
+  for(let i=0;i<ring.length;i++){
+    const cur=ring[i],prv=ring[(i+ring.length-1)%ring.length];
+    const dc=dot(cur,C),dp=dot(prv,C);
+    if(dc>=0){
+      if(dp<0){const t=dp/(dp-dc);out.push(norm(lerp(prv,cur,t)))}
+      out.push(cur);
+    }else if(dp>=0){const t=dp/(dp-dc);out.push(norm(lerp(prv,cur,t)))}
+  }
+  return out;
+}
+const lerp=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+function norm(a){const m=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/m,a[1]/m,a[2]/m]}
 function shade(code){
   const r=rates[code]; if(!r) return '#33475e';
   const v=1/r; // USD per unit
@@ -65,18 +97,61 @@ function shade(code){
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
 function draw(){
+  const {R,cx,cy}=geom(),{C,E,N}=basis(),dpr=devicePixelRatio;
   ctx.fillStyle='#0b1622';ctx.fillRect(0,0,cv.width,cv.height);
+  // ocean disc
+  const g=ctx.createRadialGradient(cx-R*.35,cy-R*.35,R*.1,cx,cy,R);
+  g.addColorStop(0,'#17344e');g.addColorStop(1,'#0d2036');
+  ctx.beginPath();ctx.arc(cx,cy,R,0,7);ctx.fillStyle=g;ctx.fill();
+  ctx.save();ctx.beginPath();ctx.arc(cx,cy,R,0,7);ctx.clip();
+  // graticule every 20 degrees
+  ctx.strokeStyle='rgba(159,179,200,.16)';ctx.lineWidth=dpr;
+  for(let lon=-180;lon<180;lon+=20){ctx.beginPath();let pen=false;
+    for(let lat=-90;lat<=90;lat+=3){const v=vec(lon,lat);
+      if(dot(v,C)<0){pen=false;continue}
+      const x=cx+dot(v,E)*R,y=cy-dot(v,N)*R;pen?ctx.lineTo(x,y):ctx.moveTo(x,y);pen=true}
+    ctx.stroke()}
+  for(let lat=-60;lat<=60;lat+=20){ctx.beginPath();let pen=false;
+    for(let lon=-180;lon<=180;lon+=3){const v=vec(lon,lat);
+      if(dot(v,C)<0){pen=false;continue}
+      const x=cx+dot(v,E)*R,y=cy-dot(v,N)*R;pen?ctx.lineTo(x,y):ctx.moveTo(x,y);pen=true}
+    ctx.stroke()}
   for(const c of countries){
+    if(!c.rings)continue;
+    // cheap cull: country center far side and small
+    if(dot(c.center,C)<-0.35&&c.area<900)continue;
     const code=c.currencies[0]?.code;
-    ctx.beginPath();
-    for(const poly of c.polys){poly.forEach(([lon,lat],i)=>{const[x,y]=proj(lon,lat);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.closePath()}
+    ctx.beginPath();let any=false;
+    for(const ring of c.rings){
+      const clipped=clipRing(ring,C);
+      if(clipped.length<3)continue;any=true;
+      clipped.forEach((v,i)=>{const x=cx+dot(v,E)*R,y=cy-dot(v,N)*R;
+        i?ctx.lineTo(x,y):ctx.moveTo(x,y)});
+      ctx.closePath();
+    }
+    if(!any)continue;
     ctx.fillStyle=selected&&selected.id===c.id?'#ffd166':shade(code);
     ctx.fill('evenodd');
-    ctx.strokeStyle='rgba(234,242,248,.55)';ctx.lineWidth=devicePixelRatio*.7;ctx.stroke();
+    ctx.strokeStyle='rgba(234,242,248,.55)';ctx.lineWidth=dpr*.7;ctx.stroke();
   }
-  // labels for larger countries when zoomed
-  if(view.scale>5){ctx.fillStyle='rgba(255,255,255,.9)';ctx.font=`600 ${13*devicePixelRatio}px -apple-system`;ctx.textAlign='center';
-    for(const c of countries){const b=c.bbox;if(!b||(b[2]-b[0])*view.scale<70)continue;const[x,y]=proj((b[0]+b[2])/2,(b[1]+b[3])/2);ctx.fillText(c.currencies[0]?.code||'',x,y)}}
+  ctx.restore();
+  ctx.beginPath();ctx.arc(cx,cy,R,0,7);
+  ctx.strokeStyle='rgba(159,179,200,.5)';ctx.lineWidth=dpr*1.2;ctx.stroke();
+  // currency labels for larger countries when zoomed in
+  if(view.zoom>1.6){ctx.fillStyle='rgba(255,255,255,.92)';
+    ctx.font=`600 ${13*dpr}px -apple-system`;ctx.textAlign='center';
+    for(const c of countries){const b=c.bbox;if(!b||dot(c.center,C)<0.25)continue;
+      if((b[2]-b[0])*view.zoom<28)continue;
+      const x=cx+dot(c.center,E)*R,y=cy-dot(c.center,N)*R;
+      ctx.fillText(c.currencies[0]?.code||'',x,y)}}
+}
+function unproj(px,py){ // screen px -> [lon,lat] or null off-globe
+  const {R,cx,cy}=geom(),{C,E,N}=basis(),dpr=devicePixelRatio;
+  const x=(px*dpr-cx)/R,y=(cy-py*dpr)/R,r2=x*x+y*y;
+  if(r2>1)return null;
+  const z=Math.sqrt(1-r2);
+  const P=[z*C[0]+x*E[0]+y*N[0],z*C[1]+x*E[1]+y*N[1],z*C[2]+x*E[2]+y*N[2]];
+  return [Math.atan2(P[1],P[0])/D2R,Math.asin(Math.max(-1,Math.min(1,P[2])))/D2R];
 }
 function inPoly(lon,lat,poly){let inside=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const[xi,yi]=poly[i],[xj,yj]=poly[j];if(((yi>lat)!==(yj>lat))&&(lon<(xj-xi)*(lat-yi)/(yj-yi)+xi))inside=!inside}return inside}
 function pick(lon,lat){ // smallest bbox first so enclaves win
@@ -118,14 +193,20 @@ cv.addEventListener('pointermove',e=>{
   if(!ptrs.has(e.pointerId))return;
   const prev=ptrs.get(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);
   if(ptrs.size===1){const dx=e.clientX-prev[0],dy=e.clientY-prev[1];moved+=Math.abs(dx)+Math.abs(dy);
-    view.cx-=dx/view.scale;view.cy+=dy/view.scale;draw()}
+    // Damped spin: ~0.45x finger arc (Andrew Dec 23: 1-finger pan way
+    // too sensitive). 100px drag at fit zoom = ~14deg, was ~31deg.
+    const Rcss=Math.min(innerWidth,innerHeight)*0.46*view.zoom;
+    const degPerPx=0.45*(180/Math.PI)/Rcss;
+    view.lon-=dx*degPerPx;
+    view.lat=Math.max(-80,Math.min(80,view.lat+dy*degPerPx));
+    view.lon=((view.lon+540)%360)-180;draw()}
   else if(ptrs.size===2){const p=[...ptrs.values()];const d=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);
-    if(lastPinch){view.scale=Math.max(1.6,Math.min(60,view.scale*d/lastPinch));draw()}lastPinch=d;moved+=10}
+    if(lastPinch){view.zoom=Math.max(1,Math.min(6,view.zoom*d/lastPinch));draw()}lastPinch=d;moved+=10}
 });
 const endPtr=e=>{const wasTap=ptrs.size===1&&moved<8;ptrs.delete(e.pointerId);if(ptrs.size<2)lastPinch=0;
-  if(wasTap){const[lon,lat]=unproj(e.clientX,e.clientY);const c=pick(lon,lat);if(c)openSheet(c)}};
+  if(wasTap){const ll=unproj(e.clientX,e.clientY);if(ll){const c=pick(ll[0],ll[1]);if(c)openSheet(c)}}};
 cv.addEventListener('pointerup',endPtr);cv.addEventListener('pointercancel',endPtr);
-cv.addEventListener('wheel',e=>{e.preventDefault();view.scale=Math.max(1.6,Math.min(60,view.scale*(e.deltaY<0?1.12:0.89)));draw()},{passive:false});
+cv.addEventListener('wheel',e=>{e.preventDefault();view.zoom=Math.max(1,Math.min(6,view.zoom*(e.deltaY<0?1.12:0.89)));draw()},{passive:false});
 // search
 $('search').addEventListener('input',e=>{
   const q=e.target.value.trim().toLowerCase(),box=$('results');
@@ -135,8 +216,10 @@ $('search').addEventListener('input',e=>{
   box.style.display='block';
   box.querySelectorAll('button[data-id]').forEach(b=>b.onclick=()=>{
     const c=countries.find(x=>x.id===b.dataset.id);box.style.display='none';$('search').value='';
-    if(c.bbox){view.cx=(c.bbox[0]+c.bbox[2])/2;view.cy=(c.bbox[1]+c.bbox[3])/2;
-      view.scale=Math.max(3,Math.min(30,Math.min(innerWidth/(c.bbox[2]-c.bbox[0]+8),innerHeight/(c.bbox[3]-c.bbox[1]+8))))}
+    if(c.bbox){view.lon=(c.bbox[0]+c.bbox[2])/2;
+      view.lat=Math.max(-80,Math.min(80,(c.bbox[1]+c.bbox[3])/2));
+      const span=Math.max(c.bbox[2]-c.bbox[0],c.bbox[3]-c.bbox[1],12);
+      view.zoom=Math.max(1.4,Math.min(5,150/span))}
     openSheet(c)});
 });
 // awake + close (hub conventions)
@@ -147,13 +230,23 @@ $('awake').onclick=async()=>{try{
     wake.addEventListener('release',()=>{wake=null;$('awake').textContent='☀ Awake Off'})}
 }catch(e){$('awake').textContent='☀ Awake n/a'}};
 $('x').onclick=()=>{if(parent!==window)parent.postMessage({type:'hub-close'},'*');else history.back()};
+// Hub loader handshake: report real stages, ready only after first
+// globe draw, so the hub percentage honestly reaches 100 (Dec 23 fix:
+// this page never signalled ready, hub sat at 99% for 60s).
+function hubProgress(pct,label){if(parent!==window)parent.postMessage(
+  {type:'launcher-service-progress',service:'currency-finder',pct,label},'*')}
+function hubReady(){if(parent!==window)parent.postMessage(
+  {type:'launcher-service-ready',service:'currency-finder',ready:'currency'},'*')}
+hubProgress(30,'Loading countries and exchange rates…');
 Promise.all([fetch('data/countries.json.gz').then(r=>r.json()),fetch('api/rates').then(r=>r.json())]).then(([d,rt])=>{
   countries=d.countries;rates=rt.rates||{};
-  for(const c of countries){let b=[180,90,-180,-90];for(const p of c.polys)for(const[lon,lat]of p){b[0]=Math.min(b[0],lon);b[1]=Math.min(b[1],lat);b[2]=Math.max(b[2],lon);b[3]=Math.max(b[3],lat)}c.bbox=b;c.area=(b[2]-b[0])*(b[3]-b[1])}
+  hubProgress(75,'Building the globe…');
+  for(const c of countries){let b=[180,90,-180,-90];for(const p of c.polys)for(const[lon,lat]of p){b[0]=Math.min(b[0],lon);b[1]=Math.min(b[1],lat);b[2]=Math.max(b[2],lon);b[3]=Math.max(b[3],lat)}c.bbox=b;c.area=(b[2]-b[0])*(b[3]-b[1]);
+    c.rings=c.polys.map(p=>p.map(([lon,lat])=>vec(lon,lat)));
+    c.center=vec((b[0]+b[2])/2,(b[1]+b[3])/2)}
   const when=rt.updated_utc?new Date(rt.updated_utc).toLocaleString():'unknown';
   $('rates-note').textContent=`Rates updated ${when}${rt.stale?' (cached — refresh failed)':''} · ${Object.keys(rates).length} currencies`;
-  resize();
-  const usa=countries.find(c=>c.id==='USA'); // start honest: dollar baseline
-}).catch(e=>{$('rates-note').textContent='Failed to load: '+e});
+  resize();hubReady();
+}).catch(e=>{$('rates-note').textContent='Failed to load: '+e;hubReady()});
 resize();
 </script></body></html>

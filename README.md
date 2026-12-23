@@ -1,6 +1,6 @@
 # Currency Finder
 
-Flat-shaded world map (no satellite imagery): every country is shaded by what
+Orthographic globe (no satellite imagery, spin with one finger, pinch to zoom): every country is shaded by what
 one unit of its currency is worth against $1 USD — green worth more, red worth
 less. Tap a country (or search country/currency) to see its currency name,
 symbol, coins & notes denominations for major currencies, the conversion rate
@@ -13,4 +13,6 @@ converter.
 - Currency metadata: mledoze/countries dataset, bundled in data/countries.json.gz.
 - Runs on the NUC :8136, Tailscale Serve :8503, OpenRC persistent.
 
-Version: see VERSION (v1.0.0, Dec 23 2026).
+Version: see VERSION (v1.1.0, Dec 23 2026: globe projection replacing the
+stretched flat map, damped 1-finger spin, hub loader ready-signal so the
+percentage honestly reaches 100, search pill clear of hub Awake/X).
