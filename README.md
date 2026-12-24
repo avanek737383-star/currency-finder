@@ -13,6 +13,9 @@ converter.
 - Currency metadata: mledoze/countries dataset, bundled in data/countries.json.gz.
 - Runs on the NUC :8136, Tailscale Serve :8503, OpenRC persistent.
 
-Version: see VERSION (v1.1.0, Dec 23 2026: globe projection replacing the
-stretched flat map, damped 1-finger spin, hub loader ready-signal so the
-percentage honestly reaches 100, search pill clear of hub Awake/X).
+Version: see VERSION (v1.1.1, Dec 24 2026: canvas CSS size pinned so pinch
+zoom stays centered instead of drifting lower-right on hi-dpi phones, search
+drops below the hub Awake/X row so nothing overlaps, legend moved across the
+top below the header with full currency names for the countries in view while
+zoomed out — the name strip hides and full-name globe labels take over when
+zoomed in).

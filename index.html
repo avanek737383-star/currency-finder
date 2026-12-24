@@ -5,13 +5,18 @@
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:#0b1622;color:#eaf2f8;font-family:-apple-system,system-ui,sans-serif}
-#map{position:absolute;inset:0;touch-action:none}
+#map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #top{position:absolute;top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;display:flex;gap:8px;z-index:5;pointer-events:none}
 #top>*{pointer-events:auto}
 #search{flex:1;min-width:0;background:rgba(17,17,17,.8);color:#fff;border:0;border-radius:999px;padding:13px 18px;font-size:17px;outline:none}
 #search::placeholder{color:#cfd8e3}
 .pill{background:rgba(17,17,17,.8);color:#fff;border:0;border-radius:999px;padding:13px 16px;font-size:16px;font-weight:600}
-#legend{position:absolute;left:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);z-index:5;background:rgba(11,22,34,.82);border-radius:14px;padding:10px 12px;font-size:12px;max-width:62vw}
+#legend{position:absolute;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 70px);z-index:5;background:rgba(11,22,34,.82);border-radius:14px;padding:8px 12px;font-size:12px}
+#names{display:flex;gap:6px;overflow-x:auto;padding:7px 0 2px;scrollbar-width:none}
+#names::-webkit-scrollbar{display:none}
+#names button{flex:0 0 auto;display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.09);color:#eaf2f8;border:0;border-radius:999px;padding:6px 11px;font-size:13px;font-weight:600;white-space:nowrap}
+#names i{width:10px;height:10px;border-radius:50%;display:inline-block}
+body.zoomed #names{display:none}
 #legend .bar{height:10px;border-radius:5px;background:linear-gradient(90deg,#b23a48,#e07a5f,#f2cc8f,#81b29a,#2a9d8f);margin:5px 0}
 #legend .row{display:flex;justify-content:space-between;gap:14px;color:#cfd8e3}
 #rates-note{color:#9fb3c8;margin-top:6px;line-height:1.35}
@@ -35,8 +40,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1622;color:#eaf2f8;
 /* In the hub iframe the launcher floats its own Awake/X pills over the
    top-right; hide our duplicates and keep search clear of them. */
 body.embedded #awake,body.embedded #x{display:none}
-body.embedded #top{right:196px}
-@media(max-width:480px){body.embedded #top{right:172px}}
+body.embedded #top{top:calc(env(safe-area-inset-top) + 64px);right:12px}
+body.embedded #legend{top:calc(env(safe-area-inset-top) + 124px)}
+body.embedded #results{top:calc(env(safe-area-inset-top) + 124px)}
 #results button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid rgba(255,255,255,.07);color:#eaf2f8;padding:13px 16px;font-size:16px}
 </style></head><body>
 <canvas id="map"></canvas>
@@ -46,14 +52,14 @@ body.embedded #top{right:196px}
   <button class="pill" id="x" aria-label="Close">✕</button>
 </div>
 <div id="results"></div>
-<div id="legend"><b>1 unit vs $1 USD</b><div class="bar"></div>
+<div id="legend"><b>1 unit vs $1 USD</b><div id="names" aria-label="Currencies in view"></div><div class="bar"></div>
 <div class="row"><span>worth less</span><span>worth more</span></div>
 <div id="rates-note">Loading rates…</div></div>
 <div id="hint">Drag to spin the globe · pinch to zoom · tap a country</div>
 <div id="sheet"><button id="close">✕</button><div id="sheet-body"></div></div>
 <script>
 const $=id=>document.getElementById(id);
-if(parent!==window)document.body.classList.add('embedded');
+if(parent!==window||new URLSearchParams(location.search).has('embedded'))document.body.classList.add('embedded');
 let countries=[],rates={},selected=null;
 // Orthographic globe (Andrew Dec 23: flat map looked stretched).
 // view.lon/lat = globe center, view.zoom = radius multiplier over fit.
@@ -69,7 +75,7 @@ function vec(lon,lat){const lo=lon*D2R,la=lat*D2R;
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 function geom(){const dpr=devicePixelRatio;
   const R=Math.min(innerWidth,innerHeight)*0.46*view.zoom*dpr;
-  return {R,cx:cv.width/2,cy:cv.height*0.47}}
+  return {R,cx:cv.width/2,cy:cv.height*0.56}}
 function resize(){cv.width=innerWidth*devicePixelRatio;cv.height=innerHeight*devicePixelRatio;draw()}
 addEventListener('resize',resize);
 // Clip a 3D polygon ring to the visible hemisphere (dot with center >= 0)
@@ -96,8 +102,24 @@ function shade(code){
   const c=stops[i].map((a,k)=>Math.round(255*(a+(stops[i+1][k]-a)*f)));
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
+let namesSig='';
+function updateNames(C){
+  document.body.classList.toggle('zoomed',view.zoom>1.6);
+  if(view.zoom>1.6||!countries.length)return;
+  const seen=new Set(),list=[];
+  for(const c of [...countries].sort((a,b)=>b.area-a.area)){
+    const cur=c.currencies[0];if(!cur||seen.has(cur.code))continue;
+    if(dot(c.center,C)<0.40)continue;
+    seen.add(cur.code);list.push(c);if(list.length>=12)break}
+  const sig=list.map(c=>c.id).join(',');if(sig===namesSig)return;namesSig=sig;
+  $('names').innerHTML=list.map(c=>{const cur=c.currencies[0];
+    return `<button data-id="${c.id}"><i style="background:${shade(cur.code)}"></i>${cur.name}</button>`}).join('');
+  $('names').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    const c=countries.find(x=>x.id===b.dataset.id);if(c)openSheet(c)});
+}
 function draw(){
   const {R,cx,cy}=geom(),{C,E,N}=basis(),dpr=devicePixelRatio;
+  updateNames(C);
   ctx.fillStyle='#0b1622';ctx.fillRect(0,0,cv.width,cv.height);
   // ocean disc
   const g=ctx.createRadialGradient(cx-R*.35,cy-R*.35,R*.1,cx,cy,R);
@@ -140,10 +162,12 @@ function draw(){
   // currency labels for larger countries when zoomed in
   if(view.zoom>1.6){ctx.fillStyle='rgba(255,255,255,.92)';
     ctx.font=`600 ${13*dpr}px -apple-system`;ctx.textAlign='center';
-    for(const c of countries){const b=c.bbox;if(!b||dot(c.center,C)<0.25)continue;
+    for(const c of countries){const b=c.labelBox||c.bbox;if(!b||dot(c.center,C)<0.25)continue;
       if((b[2]-b[0])*view.zoom<28)continue;
+      const cur=c.currencies[0];if(!cur)continue;
       const x=cx+dot(c.center,E)*R,y=cy-dot(c.center,N)*R;
-      ctx.fillText(c.currencies[0]?.code||'',x,y)}}
+      const wPx=(b[2]-b[0])*D2R*R*0.8;
+      ctx.fillText(ctx.measureText(cur.name).width<wPx?cur.name:cur.code,x,y)}}
 }
 function unproj(px,py){ // screen px -> [lon,lat] or null off-globe
   const {R,cx,cy}=geom(),{C,E,N}=basis(),dpr=devicePixelRatio;
@@ -241,9 +265,14 @@ hubProgress(30,'Loading countries and exchange rates…');
 Promise.all([fetch('data/countries.json.gz').then(r=>r.json()),fetch('api/rates').then(r=>r.json())]).then(([d,rt])=>{
   countries=d.countries;rates=rt.rates||{};
   hubProgress(75,'Building the globe…');
-  for(const c of countries){let b=[180,90,-180,-90];for(const p of c.polys)for(const[lon,lat]of p){b[0]=Math.min(b[0],lon);b[1]=Math.min(b[1],lat);b[2]=Math.max(b[2],lon);b[3]=Math.max(b[3],lat)}c.bbox=b;c.area=(b[2]-b[0])*(b[3]-b[1]);
+  for(const c of countries){let b=[180,90,-180,-90],best=null;
+    for(const p of c.polys){let pb=[180,90,-180,-90];
+      for(const[lon,lat]of p){pb[0]=Math.min(pb[0],lon);pb[1]=Math.min(pb[1],lat);pb[2]=Math.max(pb[2],lon);pb[3]=Math.max(pb[3],lat);
+        b[0]=Math.min(b[0],lon);b[1]=Math.min(b[1],lat);b[2]=Math.max(b[2],lon);b[3]=Math.max(b[3],lat)}
+      const a=(pb[2]-pb[0])*(pb[3]-pb[1]);if(!best||a>best.a)best={a,b:pb}}
+    c.bbox=b;c.area=best?best.a:0;c.labelBox=best?best.b:b;
     c.rings=c.polys.map(p=>p.map(([lon,lat])=>vec(lon,lat)));
-    c.center=vec((b[0]+b[2])/2,(b[1]+b[3])/2)}
+    c.center=vec((c.labelBox[0]+c.labelBox[2])/2,(c.labelBox[1]+c.labelBox[3])/2)}
   const when=rt.updated_utc?new Date(rt.updated_utc).toLocaleString():'unknown';
   $('rates-note').textContent=`Rates updated ${when}${rt.stale?' (cached — refresh failed)':''} · ${Object.keys(rates).length} currencies`;
   resize();hubReady();

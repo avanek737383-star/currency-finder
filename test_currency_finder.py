@@ -13,7 +13,9 @@ def test_html():
         assert s in h, s
     assert 'satellite' not in h.lower() and 'terrain' not in h.lower()
     for s in ['launcher-service-ready',"ready:'currency'",'clipRing',
-              'body.embedded #top','0.45*(180/Math.PI)']:
+              'body.embedded #top','0.45*(180/Math.PI)',
+              'width:100%;height:100%','id="names"','updateNames',
+              'body.zoomed #names','body.embedded #legend','labelBox']:
         assert s in h, s
 if __name__=='__main__':
     test_data(); test_html(); print('ok')
