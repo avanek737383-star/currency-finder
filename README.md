@@ -13,9 +13,13 @@ converter.
 - Currency metadata: mledoze/countries dataset, bundled in data/countries.json.gz.
 - Runs on the NUC :8136, Tailscale Serve :8503, OpenRC persistent.
 
-Version: see VERSION (v1.1.1, Dec 24 2026: canvas CSS size pinned so pinch
-zoom stays centered instead of drifting lower-right on hi-dpi phones, search
-drops below the hub Awake/X row so nothing overlaps, legend moved across the
-top below the header with full currency names for the countries in view while
-zoomed out — the name strip hides and full-name globe labels take over when
-zoomed in).
+Version: see VERSION (v1.2.0, Dec 25 2026: limb-arc hemisphere clipping so
+back-face land (Russia over the pole) no longer shows through the globe,
+great-circle densified borders, swipe spin 0.45x -> 0.60x finger arc so a
+swipe carries the globe a bit farther, and a compact centered country sheet
+— X top-left, country name + conversion on one shrinking line, conversion
+input at the top of the card with input = converted on one line, coins &
+notes chips centered, honest "not listed" when a currency has no curated
+denominations; denominations cover 45 of 135 currencies, the majors).
+v1.1.1, Dec 24 2026: centered zoom, header clear of hub pills, full-name
+legend.

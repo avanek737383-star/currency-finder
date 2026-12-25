@@ -22,19 +22,20 @@ body.zoomed #names{display:none}
 #rates-note{color:#9fb3c8;margin-top:6px;line-height:1.35}
 #hint{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 12px);z-index:4;background:rgba(255,255,255,.92);color:#123;border-radius:999px;padding:9px 16px;font-size:14px;font-weight:600;white-space:nowrap}
 @media(max-width:640px){#hint{display:none}}
-#sheet{position:absolute;left:0;right:0;bottom:0;z-index:6;background:#101e2e;border-radius:22px 22px 0 0;padding:16px 18px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(110%);transition:transform .28s ease;max-height:72vh;overflow:auto;box-shadow:0 -8px 30px rgba(0,0,0,.45)}
+#sheet{position:absolute;left:0;right:0;bottom:0;z-index:6;background:#101e2e;border-radius:22px 22px 0 0;padding:12px 16px calc(env(safe-area-inset-bottom) + 12px);transform:translateY(110%);transition:transform .28s ease;max-height:88vh;overflow:auto;text-align:center;box-shadow:0 -8px 30px rgba(0,0,0,.45)}
 #sheet.open{transform:none}
-#sheet h2{margin:0 34px 2px 0;font-size:26px}
-#sheet .sub{color:#9fb3c8;margin-bottom:12px}
-#close{position:absolute;top:12px;right:12px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.12);color:#fff;font-size:18px}
-.card{background:rgba(255,255,255,.06);border-radius:16px;padding:14px;margin:10px 0}
-.card h3{margin:0 0 6px;font-size:19px}
+#sheet h2{margin:2px 42px 2px;font-size:clamp(15px,5.4vw,25px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sheet h2 .conv-summary{color:#3ddc97;font-weight:700}
+#sheet .sub{color:#9fb3c8;margin-bottom:8px;font-size:14px}
+#close{position:absolute;top:10px;left:12px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.12);color:#fff;font-size:18px}
+.card{background:rgba(255,255,255,.06);border-radius:16px;padding:10px 12px;margin:8px 0;text-align:center}
+.card h3{margin:0 0 4px;font-size:clamp(14px,4.6vw,19px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .big{font-size:22px;font-weight:700}
 .more{color:#3ddc97}.less{color:#ff9e7a}.even{color:#f2cc8f}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.chip{background:rgba(255,255,255,.1);border-radius:999px;padding:5px 11px;font-size:14px}
-.conv{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
-.conv input{width:110px;background:rgba(0,0,0,.35);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:10px;padding:9px;font-size:16px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;justify-content:center}
+.chip{background:rgba(255,255,255,.1);border-radius:999px;padding:4px 10px;font-size:13px}
+.conv{display:flex;gap:7px;align-items:center;justify-content:center;margin:2px 0 6px;flex-wrap:nowrap;white-space:nowrap;font-size:clamp(14px,4.6vw,17px)}
+.conv input{width:92px;flex:0 1 92px;min-width:58px;text-align:center;background:rgba(0,0,0,.35);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:10px;padding:9px;font-size:16px}
 .small{color:#9fb3c8;font-size:13px;line-height:1.45}
 #results{position:absolute;top:calc(env(safe-area-inset-top) + 64px);left:12px;right:12px;z-index:7;background:#101e2e;border-radius:16px;overflow:hidden;display:none;max-height:50vh;overflow-y:auto}
 /* In the hub iframe the launcher floats its own Awake/X pills over the
@@ -64,6 +65,11 @@ let countries=[],rates={},selected=null;
 // Orthographic globe (Andrew Dec 23: flat map looked stretched).
 // view.lon/lat = globe center, view.zoom = radius multiplier over fit.
 let view={lon:-40,lat:28,zoom:1};
+// Deep links for testing/sharing: ?lon=-100&lat=35&zoom=1&country=RUS
+{const q=new URLSearchParams(location.search);
+ if(q.has('lon'))view.lon=parseFloat(q.get('lon'))||view.lon;
+ if(q.has('lat'))view.lat=Math.max(-80,Math.min(80,parseFloat(q.get('lat'))||view.lat));
+ if(q.has('zoom'))view.zoom=Math.max(1,Math.min(6,parseFloat(q.get('zoom'))||1));}
 const cv=$('map'),ctx=cv.getContext('2d');
 const D2R=Math.PI/180;
 function basis(){const lo=view.lon*D2R,la=view.lat*D2R;
@@ -78,16 +84,65 @@ function geom(){const dpr=devicePixelRatio;
   return {R,cx:cv.width/2,cy:cv.height*0.56}}
 function resize(){cv.width=innerWidth*devicePixelRatio;cv.height=innerHeight*devicePixelRatio;draw()}
 addEventListener('resize',resize);
-// Clip a 3D polygon ring to the visible hemisphere (dot with center >= 0)
-function clipRing(ring,C){
-  let out=[];
+// Clip a 3D polygon ring to the visible hemisphere (dot with center >= 0).
+// Dec 25 fix (Andrew: Russia showing through the back of the globe):
+// closing the clipped ring with a straight chord between limb exit/entry
+// points filled land across the limb cap where there is only ocean (and
+// dropped real land elsewhere). Instead follow the limb itself: insert
+// arc points along the disc edge between each exit and the next entry.
+// Arc direction is chosen by sampling just inside the limb along both
+// candidate arcs and keeping the one whose samples land inside the
+// country; ties take the shorter arc. Verified against per-pixel ground
+// truth: Russia false-positive pixels fell from hundreds to ~1.
+function clipRing(ring,lonlat,C,E,N){
+  let out=[],pending=null,firstEntry=null;
+  const arc=(a,b)=>{
+    const ta=Math.atan2(dot(a,N),dot(a,E)),tb=Math.atan2(dot(b,N),dot(b,E));
+    let dec=tb-ta;while(dec>0)dec-=2*Math.PI;
+    const inc=dec+2*Math.PI;
+    const score=delta=>{let n=0;
+      for(const f of [0.15,0.3,0.5,0.7,0.85]){const th=ta+delta*f,eps=0.6*D2R;
+        const px=Math.cos(eps)*(Math.cos(th)*E[0]+Math.sin(th)*N[0])+Math.sin(eps)*C[0];
+        const py=Math.cos(eps)*(Math.cos(th)*E[1]+Math.sin(th)*N[1])+Math.sin(eps)*C[1];
+        const pz=Math.cos(eps)*(Math.cos(th)*E[2]+Math.sin(th)*N[2])+Math.sin(eps)*C[2];
+        if(inPoly(Math.atan2(py,px)/D2R,Math.asin(Math.max(-1,Math.min(1,pz)))/D2R,lonlat))n++}
+      return n};
+    const sd=score(dec),si=score(inc);
+    const delta=sd>si?dec:si>sd?inc:(Math.abs(dec)<=Math.abs(inc)?dec:inc);
+    const steps=Math.max(1,Math.floor(Math.abs(delta)/(3*D2R))),pts=[];
+    for(let s=1;s<steps;s++){const th=ta+delta*s/steps;
+      pts.push([Math.cos(th)*E[0]+Math.sin(th)*N[0],
+                Math.cos(th)*E[1]+Math.sin(th)*N[1],
+                Math.cos(th)*E[2]+Math.sin(th)*N[2]])}
+    return pts;
+  };
   for(let i=0;i<ring.length;i++){
     const cur=ring[i],prv=ring[(i+ring.length-1)%ring.length];
     const dc=dot(cur,C),dp=dot(prv,C);
     if(dc>=0){
-      if(dp<0){const t=dp/(dp-dc);out.push(norm(lerp(prv,cur,t)))}
+      if(dp<0){const t=dp/(dp-dc),entry=norm(lerp(prv,cur,t));
+        if(!firstEntry)firstEntry=entry;
+        if(pending){out.push(...arc(pending,entry));pending=null}
+        out.push(entry)}
       out.push(cur);
-    }else if(dp>=0){const t=dp/(dp-dc);out.push(norm(lerp(prv,cur,t)))}
+    }else if(dp>=0){const t=dp/(dp-dc),exit=norm(lerp(prv,cur,t));
+      out.push(exit);pending=exit}
+  }
+  if(pending&&firstEntry)out.push(...arc(pending,firstEntry));
+  return out;
+}
+// Densify a ring along great circles (<=2deg steps) once at load, so
+// long border segments project as arcs, not straight screen chords.
+function densify(ring){
+  const out=[];
+  for(let i=0;i<ring.length;i++){
+    const cur=ring[i],prv=ring[(i+ring.length-1)%ring.length];
+    const ang=Math.acos(Math.max(-1,Math.min(1,dot(prv,cur))));
+    const steps=Math.max(1,Math.floor(ang/(2*D2R)));
+    for(let s=0;s<steps;s++){const t=s/steps;
+      if(ang<1e-9)out.push(prv);
+      else{const a=Math.sin((1-t)*ang)/Math.sin(ang),b=Math.sin(t*ang)/Math.sin(ang);
+        out.push([a*prv[0]+b*cur[0],a*prv[1]+b*cur[1],a*prv[2]+b*cur[2]])}}
   }
   return out;
 }
@@ -144,13 +199,13 @@ function draw(){
     if(dot(c.center,C)<-0.35&&c.area<900)continue;
     const code=c.currencies[0]?.code;
     ctx.beginPath();let any=false;
-    for(const ring of c.rings){
-      const clipped=clipRing(ring,C);
-      if(clipped.length<3)continue;any=true;
+    c.rings.forEach((ring,ri)=>{
+      const clipped=clipRing(ring,c.polys[ri],C,E,N);
+      if(clipped.length<3)return;any=true;
       clipped.forEach((v,i)=>{const x=cx+dot(v,E)*R,y=cy-dot(v,N)*R;
         i?ctx.lineTo(x,y):ctx.moveTo(x,y)});
       ctx.closePath();
-    }
+    });
     if(!any)continue;
     ctx.fillStyle=selected&&selected.id===c.id?'#ffd166':shade(code);
     ctx.fill('evenodd');
@@ -185,7 +240,9 @@ function pick(lon,lat){ // smallest bbox first so enclaves win
 const fmt=(n,d=4)=>n>=100?n.toLocaleString(undefined,{maximumFractionDigits:2}):n>=1?n.toFixed(3).replace(/0+$/,'').replace(/\.$/,''):n.toPrecision(3);
 function openSheet(c){
   selected=c;draw();
-  let h=`<h2>${c.flag||''} ${c.name}</h2><div class="sub">${c.capital?c.capital+' · ':''}${c.region||''}</div>`;
+  const cur0=c.currencies[0],r0=cur0?rates[cur0.code]:null;
+  const summary=r0?` <span class="conv-summary">1 ${cur0.code} = $${fmt(1/r0)}</span>`:'';
+  let h=`<h2>${c.flag||''} ${c.name}${summary}</h2><div class="sub">${c.capital?c.capital+' · ':''}${c.region||''}</div>`;
   if(!c.currencies.length)h+='<div class="card">No official currency on record.</div>';
   for(const cur of c.currencies){
     const r=rates[cur.code];
@@ -194,12 +251,12 @@ function openSheet(c){
       const usd=1/r,pct=Math.abs(usd-1)*100;
       const cls=usd>1.001?'more':usd<0.999?'less':'even';
       const word=usd>1.001?`worth <b>${fmt(pct,0)}% more</b> than $1`:usd<0.999?`worth <b>${fmt(pct,0)}% less</b> than $1`:'worth the same as $1';
-      h+=`<div class="big">1 ${cur.code} = $${fmt(usd)} USD</div>
+      h+=`<div class="conv"><input type="number" inputmode="decimal" value="100" data-code="${cur.code}" class="amt"><span>${cur.code} =</span><b class="out">$${fmt(100*usd)}</b></div>
       <div class="${cls}">One ${cur.name.toLowerCase()} is ${word}.</div>
-      <div class="small">$1 USD = ${fmt(r)} ${cur.code}</div>
-      <div class="conv"><input type="number" inputmode="decimal" value="100" data-code="${cur.code}" class="amt"><span>${cur.code} =</span><b class="out">$${fmt(100*usd)}</b></div>`;
+      <div class="small">1 ${cur.code} = $${fmt(usd)} USD · $1 USD = ${fmt(r)} ${cur.code}</div>`;
     }else h+='<div class="small">No live rate available for this currency.</div>';
-    if(cur.denominations?.length)h+=`<div class="small" style="margin-top:10px">Coins &amp; notes</div><div class="chips">${cur.denominations.map(d=>`<span class="chip">${d}</span>`).join('')}</div>`;
+    if(cur.denominations?.length)h+=`<div class="small" style="margin-top:8px">Coins &amp; notes</div><div class="chips">${cur.denominations.map(d=>`<span class="chip">${d}</span>`).join('')}</div>`;
+    else h+='<div class="small" style="margin-top:8px">Coins &amp; notes not listed for this currency yet.</div>';
     h+='</div>';
   }
   h+='<div class="small">Rates: open.er-api.com free tier, updated daily. For exploring, not trading.</div>';
@@ -217,10 +274,11 @@ cv.addEventListener('pointermove',e=>{
   if(!ptrs.has(e.pointerId))return;
   const prev=ptrs.get(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);
   if(ptrs.size===1){const dx=e.clientX-prev[0],dy=e.clientY-prev[1];moved+=Math.abs(dx)+Math.abs(dy);
-    // Damped spin: ~0.45x finger arc (Andrew Dec 23: 1-finger pan way
-    // too sensitive). 100px drag at fit zoom = ~14deg, was ~31deg.
+    // Damped spin: ~0.60x finger arc (Andrew Dec 23: 1-finger pan way
+    // too sensitive at 1x; Dec 25: 0.45x moved too little per swipe).
+    // 100px drag at fit zoom = ~19deg, was ~14deg at 0.45x, ~31deg at 1x.
     const Rcss=Math.min(innerWidth,innerHeight)*0.46*view.zoom;
-    const degPerPx=0.45*(180/Math.PI)/Rcss;
+    const degPerPx=0.60*(180/Math.PI)/Rcss;
     view.lon-=dx*degPerPx;
     view.lat=Math.max(-80,Math.min(80,view.lat+dy*degPerPx));
     view.lon=((view.lon+540)%360)-180;draw()}
@@ -271,11 +329,13 @@ Promise.all([fetch('data/countries.json.gz').then(r=>r.json()),fetch('api/rates'
         b[0]=Math.min(b[0],lon);b[1]=Math.min(b[1],lat);b[2]=Math.max(b[2],lon);b[3]=Math.max(b[3],lat)}
       const a=(pb[2]-pb[0])*(pb[3]-pb[1]);if(!best||a>best.a)best={a,b:pb}}
     c.bbox=b;c.area=best?best.a:0;c.labelBox=best?best.b:b;
-    c.rings=c.polys.map(p=>p.map(([lon,lat])=>vec(lon,lat)));
+    c.rings=c.polys.map(p=>densify(p.map(([lon,lat])=>vec(lon,lat))));
     c.center=vec((c.labelBox[0]+c.labelBox[2])/2,(c.labelBox[1]+c.labelBox[3])/2)}
   const when=rt.updated_utc?new Date(rt.updated_utc).toLocaleString():'unknown';
   $('rates-note').textContent=`Rates updated ${when}${rt.stale?' (cached — refresh failed)':''} · ${Object.keys(rates).length} currencies`;
   resize();hubReady();
+  const want=new URLSearchParams(location.search).get('country');
+  if(want){const c=countries.find(x=>x.id===want.toUpperCase());if(c)openSheet(c)}
 }).catch(e=>{$('rates-note').textContent='Failed to load: '+e;hubReady()});
 resize();
 </script></body></html>
